@@ -4,6 +4,7 @@ from pathlib import Path
 from statistics import mean
 
 THRESHOLD = 58
+CHART_BASE = 45
 TITLE = "우리 공장 온도 관제판"
 
 
@@ -53,11 +54,19 @@ section { margin-top: 18px }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
          justify-content: space-between; margin-bottom: 16px }
 small { color: #536684 }
-.row { display: grid; grid-template-columns: 48px 1fr 64px; align-items: center;
-       gap: 10px; padding: 5px 0; font-size: 14px }
-.track { position: relative; background: #edf3fb; height: 14px; border-radius: 4px }
-.bar { position: absolute; height: 100%; background: #2866da; border-radius: 4px }
-.row b, td:last-child, th:last-child { text-align: right }
+.chart { overflow-x: auto; font-size: 13px }
+.plot { position: relative; display: flex; align-items: end; height: 220px;
+        margin: 28px 0 54px 44px; box-shadow: 0 1px #9eafc6 }
+.column { flex: 1; position: relative; height: 100%; text-align: center }
+.bar { position: absolute; bottom: 0; left: 20%; width: 60%;
+       background: #2866da; border-radius: 5px 5px 0 0 }
+.column b { position: absolute; top: calc(100% + 6px); left: 0; width: 100% }
+.column small { display: block; font-size: 12px }
+.limit { position: absolute; width: 100%; border-top: 2px dashed #971933;
+         transform: translateY(1px); box-shadow: 0 1px white }
+.limit b, .base { position: absolute; right: calc(100% + 6px); white-space: nowrap;
+                  bottom: 0; transform: translateY(50%) }
+td:last-child, th:last-child { text-align: right }
 .alert { color: #b72137 }
 .alert .bar { background: #dc3449 }
 table { width: 100%; border-collapse: collapse; margin-top: 14px; text-align: left }
@@ -76,27 +85,33 @@ span { background: #eaf2ff; color: #154eae; border-radius: 20px;
 
 def render_report(records, average, peak, exceeded):
     bars, rows = [], []
-    temperatures = [temp for _, temp in records]
-    low = min([0, *temperatures])
-    high = max([THRESHOLD, *temperatures])
+    top = max(THRESHOLD, max((temp for _, temp in records), default=THRESHOLD))
+    scale = 100 / (top - CHART_BASE)
+    limit = (THRESHOLD - CHART_BASE) * scale
     for time, temp in records:
         time = escape(time)
         alarm = temp > THRESHOLD
         css = "alert" if alarm else ""
         status = "경보" if alarm else "정상"
-        # Keep zero as the common baseline even for negative temperatures.
-        left = (min(0, temp) - low) / (high - low) * 100
-        width = abs(temp) / (high - low) * 100
+        height = max(0, temp - CHART_BASE) * scale
         bars.append(
-            f'<div class="row {css}">{time}'
-            f'<div class="track"><div class="bar" style="left:{left}%;width:{width}%"></div></div>'
-            f'<b>{temp}도</b></div>'
+            f'<div class="column {css}">'
+            f'<div class="bar" style="height:{height}%"></div>'
+            f'<b>{temp}도<small>{time}</small></b></div>'
         )
         rows.append(
             f'<tr class="{css}"><td>{time}</td><td>{temp}도</td>'
             f'<td><span>{status}</span></td></tr>'
         )
 
+    chart = f"""
+    <div class="chart">
+      <div class="plot" style="min-width:{len(records) * 60}px">
+        <b class="base">{CHART_BASE}도</b>
+        {''.join(bars)}
+        <div class="limit alert" style="bottom:{limit}%"><b>{THRESHOLD}도</b></div>
+      </div>
+    </div>"""
     return f"""<!doctype html>
 <html lang="ko">
 <head>
@@ -116,7 +131,7 @@ def render_report(records, average, peak, exceeded):
 </div>
 <section>
   <header><h2>시간별 온도</h2><small>정상 · <b class="alert">경보 ({THRESHOLD}도 초과)</b></small></header>
-  {''.join(bars) or '기록 없음'}
+  {chart if records else '기록 없음'}
 </section>
 <section>
   <h2>전체 기록</h2>
